@@ -1,11 +1,12 @@
 BINARY   := pub
 BROKER   ?= tcp://localhost:1883
-TOPIC    ?= test/topic
-MSG      ?= {"value": 42}
 CLIENT   ?= go-mqtt-pub
 USER     ?=
 PASS     ?=
-QOS      ?= 0
+
+# Sparkplug B namespace
+GROUP    ?= plant-floor
+NODE     ?= valve-eon
 
 # Simulation defaults
 SIM      ?= valve
@@ -15,7 +16,7 @@ CYCLES   ?= 3
 STEPS    ?= 20
 NOISE    ?= 0.02
 
-.PHONY: build run sim sim-fast linux windows clean
+.PHONY: build run sim sim-fast linux windows clean proto
 
 build:
 	go build -o $(BINARY) .
@@ -26,13 +27,13 @@ linux:
 windows:
 	GOOS=windows GOARCH=amd64 go build -o $(BINARY).exe .
 
+# Publish NBIRTH only (no simulation).
 run: build
 	./$(BINARY) \
 		-broker  "$(BROKER)" \
-		-topic   "$(TOPIC)" \
-		-msg     '$(MSG)' \
 		-client  "$(CLIENT)" \
-		-qos     $(QOS) \
+		-group   "$(GROUP)" \
+		-node    "$(NODE)" \
 		$(if $(USER),-user "$(USER)") \
 		$(if $(PASS),-pass "$(PASS)")
 
@@ -40,9 +41,9 @@ sim: build
 	./$(BINARY) \
 		-broker   "$(BROKER)" \
 		-client   "$(CLIENT)" \
-		-qos      $(QOS) \
+		-group    "$(GROUP)" \
+		-node     "$(NODE)" \
 		-sim      $(SIM) \
-		-topic    "$(TOPIC)" \
 		-signals  "$(SIGNALS)" \
 		-interval $(INTERVAL) \
 		-cycles   $(CYCLES) \
@@ -55,14 +56,19 @@ sim-fast: build
 	./$(BINARY) \
 		-broker   "$(BROKER)" \
 		-client   "$(CLIENT)" \
-		-qos      $(QOS) \
+		-group    "$(GROUP)" \
+		-node     "$(NODE)" \
 		-sim      $(SIM) \
-		-topic    "$(TOPIC)" \
 		-signals  "$(SIGNALS)" \
 		-interval 0s \
 		-cycles   $(CYCLES) \
 		-steps    $(STEPS) \
 		-noise    $(NOISE)
+
+# Regenerate sparkplug/sparkplug_b.proto → Go bindings (optional, requires protoc).
+proto:
+	protoc --go_out=. --go_opt=paths=source_relative \
+		sparkplug/sparkplug_b.proto
 
 clean:
 	rm -f $(BINARY) $(BINARY).exe $(BINARY).zip

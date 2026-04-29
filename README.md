@@ -1,6 +1,49 @@
-# goMqtt — CLI MQTT Publisher + Process Simulator
+# goMqtt — Sparkplug B EoN Node + Valve Simulator
 
-Publish a single message **or** run a realistic process simulation over MQTT.
+Publishes **Sparkplug B v2.2** compliant MQTT messages from a simulated industrial valve.
+Pure Go — no CGo, no protoc dependency at build time.
+
+---
+
+## Architecture
+
+```
+spBv1.0/{group}/{msgType}/{node}
+        │
+        ├── NDEATH  (Will — set at connect, QoS 1, binary protobuf)
+        ├── NBIRTH  (published after connect, seq=0, bdSeq metric included)
+        ├── NDATA   (per-step valve metrics, seq++)
+        └── NCMD    (subscribed — host sends Node Control/Rebirth)
+```
+
+### Sparkplug B package (`sparkplug/`)
+
+| File | Purpose |
+|------|---------|
+| `datatype.go` | Datatype enum constants (Unknown=0 … Template=19) |
+| `topic.go` | Topic namespace builder (`spBv1.0/{g}/{t}/{n}[/{d}]`) |
+| `proto.go` | Hand-rolled protobuf encoder: `Payload`, `Metric`, `Marshal()` |
+| `node.go` | EoN Node state machine: bdSeq, seq, NBIRTH/NDEATH/NDATA/NCMD |
+| `sparkplug_b.proto` | Reference proto2 schema (Appendix 1) — not compiled at build time |
+
+### Sequence diagram
+
+```
+Client                             Broker / Host
+  │──── CONNECT (Will: NDEATH) ───────────────────▶│
+  │──── SUBSCRIBE spBv1.0/…/NCMD/… ───────────────▶│
+  │──── PUBLISH  spBv1.0/…/NBIRTH/… (seq=0) ──────▶│
+  │──── PUBLISH  spBv1.0/…/NDATA/…  (seq=1) ──────▶│
+  │──── PUBLISH  spBv1.0/…/NDATA/…  (seq=2) ──────▶│
+  │                     ⋮
+  │◀─── PUBLISH  spBv1.0/…/NCMD/…  (Rebirth) ──────│  ← host command
+  │──── PUBLISH  spBv1.0/…/NBIRTH/… (seq=0) ──────▶│
+  │                     ⋮
+  │──── PUBLISH  spBv1.0/…/NDEATH/… (QoS 1) ──────▶│  ← graceful shutdown
+  │──── DISCONNECT ────────────────────────────────▶│
+```
+
+---
 
 ## Build
 
@@ -10,103 +53,99 @@ make linux          # Linux amd64
 make windows        # Windows amd64 (.exe)
 ```
 
+> **No protoc required.** The binary protobuf encoder is hand-rolled in `sparkplug/proto.go`.
+> Run `make proto` only if you want to regenerate Go bindings from the `.proto` file (requires `protoc` + `protoc-gen-go`).
+
 ---
 
-## Single publish
+## Usage
+
+### NBIRTH only (connect, publish, exit)
 
 ```bash
-./pub -topic sensors/temp -msg '{"temp": 23.5}'
-./pub -broker tcp://host:1883 -topic home/lights -msg '{"on":true}' -qos 1
+./pub -group plant-floor -node valve-eon
+./pub -broker tcp://host:1883 -group site-A -node FCV-101
 ```
 
----
-
-## Valve calibration simulation
-
-Publishes **one topic** per step. Payload is a JSON object whose keys are the signal names you define.
-
-**Canonical signal order** (positional mapping):
-
-| # | canonical name | unit | description |
-|---|---------------|------|-------------|
-| 0 | cycle | — | cycle counter |
-| 1 | step | — | step within cycle |
-| 2 | position_pct | % | valve position (triangle wave 0→100→0) |
-| 3 | pressure_in_bar | bar | inlet pressure (~6 bar + noise) |
-| 4 | pressure_out_bar | bar | outlet pressure (drops as valve opens) |
-| 5 | flow_m3h | m³/h | flow via equal-% Cv curve |
-
-`-signals` renames those slots. Order matters, names are yours.
-
-### CLI
+### Valve calibration simulation
 
 ```bash
 ./pub -sim valve \
-      -topic    a/b/c \
-      -signals  "cycle,step,pos,p_in,p_out,flow" \
+      -group plant-floor \
+      -node  FCV-101 \
       -cycles   3 \
       -steps    20 \
       -interval 500ms \
       -noise    0.02
 ```
 
-**Payload on `a/b/c`:**
-```json
-{"ts":"2026-04-26T10:00:01.123Z","cycle":1,"step":10,"pos":100.00,"p_in":6.01,"p_out":1.52,"flow":119.87}
+Topics published:
+```
+spBv1.0/plant-floor/NBIRTH/FCV-101   ← once on connect
+spBv1.0/plant-floor/NDATA/FCV-101    ← every step (60 messages for 3×20)
+spBv1.0/plant-floor/NDEATH/FCV-101   ← once on exit
 ```
 
-### Flags
+Payload is binary protobuf. Decode with any Sparkplug B compatible host (e.g. Ignition Cirrus Link, HiveMQ Sparkplug extension, or `protoc --decode`).
+
+---
+
+## Flags
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-sim` | — | `valve` to enable simulation |
-| `-topic` | `test/topic` | Destination topic |
-| `-signals` | `cycle,step,position_pct,pressure_in_bar,pressure_out_bar,flow_m3h` | JSON key names (positional) |
-| `-interval` | `500ms` | Delay between steps |
-| `-cycles` | `3` | Full strokes |
+| `-group` | `plant-floor` | Sparkplug B group ID |
+| `-node` | `valve-eon` | Sparkplug B EoN node ID |
+| `-sim` | — | `valve` to run simulation |
+| `-signals` | `cycle,step,position_pct,…` | Console column labels (positional) |
+| `-interval` | `500ms` | Delay between NDATA messages |
+| `-cycles` | `3` | Full valve strokes |
 | `-steps` | `20` | Points per cycle |
-| `-noise` | `0.02` | Noise fraction (0.0 clean → 0.1 = 10%) |
+| `-noise` | `0.02` | Noise fraction (0.0 = clean, 0.1 = 10%) |
 | `-broker` | `tcp://localhost:1883` | Broker URI |
-| `-qos` | `0` | QoS 0/1/2 |
+| `-client` | `go-mqtt-pub` | MQTT client ID |
 | `-user` / `-pass` | — | Auth (optional) |
 
-### Makefile shortcuts
+---
+
+## Makefile shortcuts
 
 ```bash
-# Default (3 cycles, 500ms, topic=test/topic, signals=cycle,step,pos,p_in,p_out,flow)
+# Default (3 cycles, 500ms, group=plant-floor, node=valve-eon)
 make sim
 
-# Custom topic and signal names
-make sim TOPIC=plant/FCV-101 SIGNALS="cycle,step,pos,p_in,p_out,flow"
+# Custom group/node
+make sim GROUP=site-A NODE=FCV-101
 
-# Remote broker, fast, high noise
-make sim BROKER=tcp://192.168.1.10:1883 TOPIC=refinery/valve01 CYCLES=5 INTERVAL=100ms NOISE=0.05
+# Remote broker, fast burst
+make sim-fast BROKER=tcp://192.168.1.10:1883 GROUP=refinery NODE=valve01 CYCLES=5
 
-# Burst — no delay between messages
-make sim-fast TOPIC=plant/FCV-101
+# Regenerate Go protobuf bindings (requires protoc)
+make proto
 ```
 
-### Example console output
+---
 
-```
-[SIM] valve  topic=plant/valve01  cycles=3  steps=20  interval=500ms  noise=2.0%
-[SIM] signals=[cycle,step,pos,p_in,p_out,flow]
+## Metric types
 
-------------------------------------------------------------------------
-cycle      | step       | pos        | p_in       | p_out      | flow
-------------------------------------------------------------------------
-1          | 1          | 0.00       | 6.01       | 5.99       | 0.00
-1          | 2          | 10.53      | 6.00       | 5.19       | 18.43
-...
-1          | 10         | 100.00     | 6.00       | 1.51       | 119.87
---- cycle 1 done ---
-...
-[SIM] 60 msgs  30.1s  2.0 msg/s
+| Metric | Sparkplug type | Proto field |
+|--------|---------------|-------------|
+| `bdSeq` | UInt64 (8) | `long_value` |
+| `cycle` | UInt32 (7) | `int_value` |
+| `step` | UInt32 (7) | `int_value` |
+| `position_pct` | Double (10) | `double_value` |
+| `pressure_in_bar` | Double (10) | `double_value` |
+| `pressure_out_bar` | Double (10) | `double_value` |
+| `flow_m3h` | Double (10) | `double_value` |
 
-signal                    min       avg       max
-----------------------------------------------------
-pos                      0.00     50.12    100.00
-p_in                     5.88      6.00      6.12
-p_out                    1.49      3.72      6.01
-flow                     0.00     67.43    121.34
-```
+---
+
+## Sparkplug B spec compliance notes
+
+- **Topic namespace**: `spBv1.0/{group}/{msgType}/{eonNode}` — Section 6.1
+- **bdSeq**: uint64, carried in NDEATH will and NBIRTH; increments per session, wraps 255→0 — Section 6.3
+- **seq**: 0 in NBIRTH, +1 per subsequent message, wraps 255→0 — Section 6.4
+- **Timestamps**: Unix epoch milliseconds (uint64) — Section 6.5
+- **Payload encoding**: Sparkplug B protobuf (Appendix 1)
+- **NDEATH will**: binary payload, QoS 1, retained=false — Section 6.3.2
+- **NCMD**: node subscribes and handles `Node Control/Rebirth` — Section 6.6
