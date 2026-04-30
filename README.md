@@ -111,16 +111,20 @@ Payload is binary protobuf. Decode with any Sparkplug B compatible host (e.g. Ig
 ## Makefile shortcuts
 
 ```bash
-# Default (3 cycles, 500ms, group=plant-floor, node=valve-eon)
+# Default (3 cycles, 500ms, group=plant-floor, node=valve-eon, all 8 signals)
 make sim
 
 # Custom group/node
 make sim GROUP=site-A NODE=FCV-101
 
+# Custom signal display labels (positional — must match canonical order)
+make sim SIGNALS="cycle,step,pos,p_in,p_out,flow,sp,dp"
+
 # Remote broker, fast burst
 make sim-fast BROKER=tcp://192.168.1.10:1883 GROUP=refinery NODE=valve01 CYCLES=5
 
-# Regenerate Go protobuf bindings (requires protoc)
+# Regenerate Go protobuf bindings (requires protoc — optional, not needed to build)
+# Install protoc: https://grpc.io/docs/protoc-installation/
 make proto
 ```
 

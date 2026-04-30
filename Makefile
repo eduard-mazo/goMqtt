@@ -10,7 +10,7 @@ NODE     ?= valve-eon
 
 # Simulation defaults
 SIM      ?= valve
-SIGNALS  ?= cycle,step,pos,p_in,p_out,flow
+SIGNALS  ?= cycle,step,position_pct,pressure_in_bar,pressure_out_bar,flow_m3h,valve_sp,valve_dp
 INTERVAL ?= 500ms
 CYCLES   ?= 3
 STEPS    ?= 20
@@ -66,7 +66,10 @@ sim-fast: build
 		-noise    $(NOISE)
 
 # Regenerate sparkplug/sparkplug_b.proto → Go bindings (optional, requires protoc).
+# Install: https://grpc.io/docs/protoc-installation/
 proto:
+	@which protoc > /dev/null 2>&1 || \
+		(echo "protoc not found — see https://grpc.io/docs/protoc-installation/ (not required for building goMqtt)"; exit 1)
 	protoc --go_out=. --go_opt=paths=source_relative \
 		sparkplug/sparkplug_b.proto
 
