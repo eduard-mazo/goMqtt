@@ -128,15 +128,53 @@ make proto
 
 ## Metric types
 
-| Metric | Sparkplug type | Proto field |
-|--------|---------------|-------------|
-| `bdSeq` | UInt64 (8) | `long_value` |
-| `cycle` | UInt32 (7) | `int_value` |
-| `step` | UInt32 (7) | `int_value` |
-| `position_pct` | Double (10) | `double_value` |
-| `pressure_in_bar` | Double (10) | `double_value` |
-| `pressure_out_bar` | Double (10) | `double_value` |
-| `flow_m3h` | Double (10) | `double_value` |
+| Metric | Sparkplug type | Proto field | Notes |
+|--------|---------------|-------------|-------|
+| `bdSeq` | UInt64 (8) | `long_value` | Birth/death sequence — mandatory |
+| `cycle` | UInt32 (7) | `int_value` | Stroke counter |
+| `step` | UInt32 (7) | `int_value` | Step within stroke |
+| `position_pct` | Double (10) | `double_value` | Valve position 0–100 % |
+| `pressure_in_bar` | Double (10) | `double_value` | Inlet pressure (bar) |
+| `pressure_out_bar` | Double (10) | `double_value` | Outlet pressure (bar) |
+| `flow_m3h` | Double (10) | `double_value` | Flow rate (m³/h) |
+| `valve_sp` | Boolean (11) | `boolean_value` | Single-Point status: `true`=open, `false`=closed/mid-travel |
+| `valve_dp` | UInt32 (7) | `int_value` | Double-Point status — see table below |
+
+### Double-Point (`valve_dp`) state encoding
+
+| Value | Bit pattern | Meaning |
+|-------|------------|---------|
+| `0` | `00` | Indeterminate — mid-travel or fault |
+| `1` | `01` | Open — position ≥ 95 % |
+| `2` | `10` | Closed — position ≤ 5 % |
+| `3` | `11` | Indeterminate — contradictory limit inputs (fault) |
+
+Limit-switch thresholds: position ≥ 95 % → **open**, position ≤ 5 % → **closed**, otherwise → **indeterminate (00)**.
+
+### Example console output (valve sim)
+
+```
+[SIM] valve  group=plant-floor  node=FCV-101  cycles=1  steps=5  interval=500ms  noise=0.0%
+[SIM] topic=spBv1.0/plant-floor/NDATA/FCV-101
+[SIM] signals=[cycle,step,position_pct,pressure_in_bar,pressure_out_bar,flow_m3h,valve_sp,valve_dp]
+
+------------------------------------------------------------------------------------------------------------------------------------------
+cycle      | step       | position_pct | pressure_in_bar | pressure_out_bar | flow_m3h   | valve_sp   | valve_dp
+------------------------------------------------------------------------------------------------------------------------------------------
+1          | 1          | 0.00         | 6.00            | 6.00             | 0.00       | 0          | 2
+1          | 2          | 50.00        | 6.00            | 3.06             | 73.94      | 0          | 0
+1          | 3          | 100.00       | 6.00            | 1.50             | 120.00     | 1          | 1
+1          | 4          | 50.00        | 6.00            | 3.06             | 73.94      | 0          | 0
+1          | 5          | 0.00         | 6.00            | 6.00             | 0.00       | 0          | 2
+--- cycle 1 done ---
+```
+
+Key transitions:
+- **step 1** — position=0 % → SP=`0`, DP=`2` (closed)
+- **step 2** — position=50 % → SP=`0`, DP=`0` (mid-travel, indeterminate)
+- **step 3** — position=100 % → SP=`1`, DP=`1` (open)
+- **step 4** — position=50 % → SP=`0`, DP=`0` (closing, indeterminate)
+- **step 5** — position=0 % → SP=`0`, DP=`2` (closed)
 
 ---
 
