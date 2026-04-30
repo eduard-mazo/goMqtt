@@ -22,12 +22,12 @@ var defaultSignals = []string{
 // valveStatus derives digital status signals from valve position (%).
 // SP (Single Point): 1=open, 0=closed/transitioning.
 // DP (Double Point): 0=indeterminate(00), 1=open(01), 2=closed(10), 3=indeterminate(11).
-// Limit-switch thresholds: ≥95% = open, ≤5% = closed, else mid-travel.
+// Limit-switch thresholds: ≥90% = open, ≤10% = closed, else mid-travel.
 func valveStatus(posPct float64) (sp bool, dp uint32) {
 	switch {
-	case posPct >= 95.0:
+	case posPct >= 90.0:
 		return true, 1   // 01 open
-	case posPct <= 5.0:
+	case posPct <= 10.0:
 		return false, 2  // 10 closed
 	default:
 		return false, 0  // 00 indeterminate (mid-travel)

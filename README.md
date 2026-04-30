@@ -149,11 +149,11 @@ make proto
 | Value | Bit pattern | Meaning |
 |-------|------------|---------|
 | `0` | `00` | Indeterminate — mid-travel or fault |
-| `1` | `01` | Open — position ≥ 95 % |
-| `2` | `10` | Closed — position ≤ 5 % |
+| `1` | `01` | Open — position ≥ 90 % |
+| `2` | `10` | Closed — position ≤ 10 % |
 | `3` | `11` | Indeterminate — contradictory limit inputs (fault) |
 
-Limit-switch thresholds: position ≥ 95 % → **open**, position ≤ 5 % → **closed**, otherwise → **indeterminate (00)**.
+Limit-switch thresholds: position ≥ 90 % → **open**, position ≤ 10 % → **closed**, otherwise → **indeterminate (00)**.
 
 ### Example console output (valve sim)
 
@@ -174,11 +174,11 @@ cycle      | step       | position_pct | pressure_in_bar | pressure_out_bar | fl
 ```
 
 Key transitions:
-- **step 1** — position=0 % → SP=`0`, DP=`2` (closed)
-- **step 2** — position=50 % → SP=`0`, DP=`0` (mid-travel, indeterminate)
-- **step 3** — position=100 % → SP=`1`, DP=`1` (open)
-- **step 4** — position=50 % → SP=`0`, DP=`0` (closing, indeterminate)
-- **step 5** — position=0 % → SP=`0`, DP=`2` (closed)
+- **step 1** — position=0 % (≤10 %) → SP=`0`, DP=`2` (closed)
+- **step 2** — position=50 % (10–90 %) → SP=`0`, DP=`0` (mid-travel, indeterminate)
+- **step 3** — position=100 % (≥90 %) → SP=`1`, DP=`1` (open)
+- **step 4** — position=50 % (10–90 %) → SP=`0`, DP=`0` (closing, indeterminate)
+- **step 5** — position=0 % (≤10 %) → SP=`0`, DP=`2` (closed)
 
 ---
 
