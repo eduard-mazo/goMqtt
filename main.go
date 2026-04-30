@@ -16,6 +16,22 @@ import (
 // Canonical signal order for the valve simulation.
 var defaultSignals = []string{
 	"cycle", "step", "position_pct", "pressure_in_bar", "pressure_out_bar", "flow_m3h",
+	"valve_sp", "valve_dp",
+}
+
+// valveStatus derives digital status signals from valve position (%).
+// SP (Single Point): 1=open, 0=closed/transitioning.
+// DP (Double Point): 0=indeterminate(00), 1=open(01), 2=closed(10), 3=indeterminate(11).
+// Limit-switch thresholds: ≥95% = open, ≤5% = closed, else mid-travel.
+func valveStatus(posPct float64) (sp bool, dp uint32) {
+	switch {
+	case posPct >= 95.0:
+		return true, 1   // 01 open
+	case posPct <= 5.0:
+		return false, 2  // 10 closed
+	default:
+		return false, 0  // 00 indeterminate (mid-travel)
+	}
 }
 
 // --- stats ---
@@ -90,6 +106,8 @@ func runValveSim(node *sparkplug.Node, client mqtt.Client, signals []string, cyc
 			pOut := clamp(jitter(pIn-dp, noise), 0, 20)
 			flow := clamp(jitter(flowMax*cvRatio(posNorm)*math.Sqrt(math.Max(0, pIn-pOut)/pDropMax), noise*2), 0, 200)
 
+			valveSP, valveDP := valveStatus(posPct)
+
 			ts := sparkplug.NowMs()
 			metrics := []*sparkplug.Metric{
 				sparkplug.MetricUInt32("cycle",            ts, uint32(c)),
@@ -98,6 +116,8 @@ func runValveSim(node *sparkplug.Node, client mqtt.Client, signals []string, cyc
 				sparkplug.MetricDouble("pressure_in_bar",  ts, r2(pIn)),
 				sparkplug.MetricDouble("pressure_out_bar", ts, r2(pOut)),
 				sparkplug.MetricDouble("flow_m3h",         ts, r2(flow)),
+				sparkplug.MetricBool("valve_sp",           ts, valveSP),
+				sparkplug.MetricUInt32("valve_dp",         ts, valveDP),
 			}
 
 			node.PublishNData(client, metrics)
@@ -109,15 +129,23 @@ func runValveSim(node *sparkplug.Node, client mqtt.Client, signals []string, cyc
 				stats[i+2].record(v)
 			}
 
-			// Console row (positional: c, s, posPct, pIn, pOut, flow)
-			canonical := []any{c, s + 1, r2(posPct), r2(pIn), r2(pOut), r2(flow)}
+			// Console row (positional: c, s, posPct, pIn, pOut, flow, sp, dp)
+			canonical := []any{c, s + 1, r2(posPct), r2(pIn), r2(pOut), r2(flow), valveSP, valveDP}
 			for i := range signals {
 				if i > 0 { fmt.Print(" | ") }
 				switch x := canonical[i].(type) {
 				case int:
 					fmt.Printf("%-*d", colW, x)
+				case uint32:
+					fmt.Printf("%-*d", colW, x)
 				case float64:
 					fmt.Printf("%-*.2f", colW, x)
+				case bool:
+					if x {
+						fmt.Printf("%-*s", colW, "1")
+					} else {
+						fmt.Printf("%-*s", colW, "0")
+					}
 				}
 			}
 			fmt.Println()
@@ -217,5 +245,7 @@ func valveInitMetrics() []*sparkplug.Metric {
 		sparkplug.MetricDouble("pressure_in_bar",  ts, 0),
 		sparkplug.MetricDouble("pressure_out_bar", ts, 0),
 		sparkplug.MetricDouble("flow_m3h",         ts, 0),
+		sparkplug.MetricBool("valve_sp",           ts, false),  // SP: initial = closed
+		sparkplug.MetricUInt32("valve_dp",         ts, 2),      // DP: initial = closed (10)
 	}
 }
