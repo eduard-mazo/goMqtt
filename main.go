@@ -109,15 +109,17 @@ func runValveSim(node *sparkplug.Node, client mqtt.Client, signals []string, cyc
 			valveSP, valveDP := valveStatus(posPct)
 
 			ts := sparkplug.NowMs()
+			// Metric names come from signals[] so renaming a flag slot renames
+			// the published metric name as well (console label == broker name).
 			metrics := []*sparkplug.Metric{
-				sparkplug.MetricUInt32("cycle",            ts, uint32(c)),
-				sparkplug.MetricUInt32("step",             ts, uint32(s+1)),
-				sparkplug.MetricDouble("position_pct",     ts, r2(posPct)),
-				sparkplug.MetricDouble("pressure_in_bar",  ts, r2(pIn)),
-				sparkplug.MetricDouble("pressure_out_bar", ts, r2(pOut)),
-				sparkplug.MetricDouble("flow_m3h",         ts, r2(flow)),
-				sparkplug.MetricBool("valve_sp",           ts, valveSP),
-				sparkplug.MetricUInt32("valve_dp",         ts, valveDP),
+				sparkplug.MetricUInt32(signals[0], ts, uint32(c)),
+				sparkplug.MetricUInt32(signals[1], ts, uint32(s+1)),
+				sparkplug.MetricDouble(signals[2], ts, r2(posPct)),
+				sparkplug.MetricDouble(signals[3], ts, r2(pIn)),
+				sparkplug.MetricDouble(signals[4], ts, r2(pOut)),
+				sparkplug.MetricDouble(signals[5], ts, r2(flow)),
+				sparkplug.MetricBool(signals[6],   ts, valveSP),
+				sparkplug.MetricUInt32(signals[7], ts, valveDP),
 			}
 
 			node.PublishNData(client, metrics)
@@ -196,6 +198,13 @@ func main() {
 
 	flag.Parse()
 
+	// Parse signals once here so both NBIRTH and NDATA use the same names.
+	signals := strings.Split(*signalsF, ",")
+	for i, s := range signals { signals[i] = strings.TrimSpace(s) }
+	if len(signals) < 8 {
+		log.Fatalf("-signals must have 8 positional entries (got %d): cycle,step,position_pct,pressure_in_bar,pressure_out_bar,flow_m3h,valve_sp,valve_dp\n", len(signals))
+	}
+
 	node := sparkplug.NewNode(*group, *nodeID)
 	opts := node.NewClientOptions(*broker, *clientID, *username, *password)
 
@@ -209,20 +218,18 @@ func main() {
 	}()
 	fmt.Printf("Connected to %s  [group=%s  node=%s]\n", *broker, *group, *nodeID)
 
-	// Subscribe to NCMD; on Rebirth re-publish NBIRTH.
+	// Subscribe to NCMD; on Rebirth re-publish NBIRTH with same signal names.
 	rebirthFn := func() {
 		log.Println("[NCMD] Rebirth requested — re-publishing NBIRTH")
-		node.PublishNBirth(client, valveInitMetrics())
+		node.PublishNBirth(client, valveInitMetrics(signals))
 	}
 	node.SubscribeNCMD(client, rebirthFn)
 
 	// Publish NBIRTH with initial metric definitions.
-	node.PublishNBirth(client, valveInitMetrics())
+	node.PublishNBirth(client, valveInitMetrics(signals))
 
 	switch *sim {
 	case "valve":
-		signals := strings.Split(*signalsF, ",")
-		for i, s := range signals { signals[i] = strings.TrimSpace(s) }
 		runValveSim(node, client, signals, *cycles, *steps, *interval, *noise)
 
 	case "":
@@ -234,18 +241,19 @@ func main() {
 	}
 }
 
-// valveInitMetrics returns metric definitions published in NBIRTH.
-// Values are the initial / reset state of the valve.
-func valveInitMetrics() []*sparkplug.Metric {
+// valveInitMetrics returns metric definitions for NBIRTH using the caller-supplied
+// signal names, so the broker sees the same names as the console labels.
+// Initial state: valve closed (position=0, SP=false, DP=2).
+func valveInitMetrics(signals []string) []*sparkplug.Metric {
 	ts := sparkplug.NowMs()
 	return []*sparkplug.Metric{
-		sparkplug.MetricUInt32("cycle",            ts, 0),
-		sparkplug.MetricUInt32("step",             ts, 0),
-		sparkplug.MetricDouble("position_pct",     ts, 0),
-		sparkplug.MetricDouble("pressure_in_bar",  ts, 0),
-		sparkplug.MetricDouble("pressure_out_bar", ts, 0),
-		sparkplug.MetricDouble("flow_m3h",         ts, 0),
-		sparkplug.MetricBool("valve_sp",           ts, false),  // SP: initial = closed
-		sparkplug.MetricUInt32("valve_dp",         ts, 2),      // DP: initial = closed (10)
+		sparkplug.MetricUInt32(signals[0], ts, 0),
+		sparkplug.MetricUInt32(signals[1], ts, 0),
+		sparkplug.MetricDouble(signals[2], ts, 0),
+		sparkplug.MetricDouble(signals[3], ts, 0),
+		sparkplug.MetricDouble(signals[4], ts, 0),
+		sparkplug.MetricDouble(signals[5], ts, 0),
+		sparkplug.MetricBool(signals[6],   ts, false), // SP: initial = closed
+		sparkplug.MetricUInt32(signals[7], ts, 2),     // DP: initial = closed (10)
 	}
 }
