@@ -1,0 +1,10 @@
+# Binaries
+pub
+pub.exe
+goMqtt
+goMqtt.exe
+*.exe
+
+# Frontend build output
+web/dist/
+web/node_modules/

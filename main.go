@@ -6,10 +6,12 @@ import (
 	"log"
 	"math"
 	"math/rand"
+	"net/http"
 	"strings"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
+	"goMqtt/api"
 	"goMqtt/sparkplug"
 )
 
@@ -196,7 +198,16 @@ func main() {
 	steps    := flag.Int("steps",       20,                                     "Steps per cycle")
 	noise    := flag.Float64("noise",   0.02,                                   "Noise 0.0–1.0")
 
+	// Web UI mode
+	webMode := flag.Bool("web", false, "Start the web UI HTTP server")
+	port    := flag.Int("port", 8080,  "Web UI server port (requires -web)")
+
 	flag.Parse()
+
+	if *webMode {
+		runWebServer(*port)
+		return
+	}
 
 	// Parse signals once here so both NBIRTH and NDATA use the same names.
 	signals := strings.Split(*signalsF, ",")
@@ -238,6 +249,20 @@ func main() {
 
 	default:
 		log.Fatalf("unknown sim %q — available: valve\n", *sim)
+	}
+}
+
+// runWebServer starts the HTTP API server with optional embedded frontend.
+func runWebServer(port int) {
+	hub := api.NewHub()
+	ctrl := api.NewController(hub)
+	srv := api.NewServer(ctrl, webFS())
+
+	addr := fmt.Sprintf(":%d", port)
+	log.Printf("MQTT Forge web UI → http://localhost%s", addr)
+	log.Printf("API endpoints at http://localhost%s/api/", addr)
+	if err := http.ListenAndServe(addr, srv); err != nil {
+		log.Fatalf("web server: %v", err)
 	}
 }
 

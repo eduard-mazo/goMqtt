@@ -9,7 +9,6 @@ import (
 )
 
 // Node represents a Sparkplug B Edge of Network (EoN) node.
-// It owns bdSeq (per-session birth/death sequence) and seq (per-message sequence).
 type Node struct {
 	GroupID string
 	NodeID  string
@@ -17,11 +16,17 @@ type Node struct {
 	mu    sync.Mutex
 	bdSeq uint64 // increments each CONNECT; wraps 255→0
 	seq   uint64 // 0 in NBIRTH, +1 per message; wraps 255→0
+
+	registry *Registry
 }
 
 // NewNode constructs an EoN node for the given group and node identifiers.
 func NewNode(groupID, nodeID string) *Node {
-	return &Node{GroupID: groupID, NodeID: nodeID}
+	return &Node{
+		GroupID:  groupID,
+		NodeID:   nodeID,
+		registry: NewRegistry(),
+	}
 }
 
 // NowMs returns the current time as Unix epoch milliseconds (Sparkplug B timestamp unit).
@@ -30,9 +35,6 @@ func NowMs() uint64 {
 }
 
 // NewClientOptions builds paho ClientOptions with a binary NDEATH will message.
-// The will uses QoS 1 and the bdSeq that will be used in the next NBIRTH.
-// Caller must call Connect() on the returned client immediately; do not
-// publish NBIRTH until Connect succeeds.
 func (n *Node) NewClientOptions(broker, clientID, username, password string) *mqtt.ClientOptions {
 	n.mu.Lock()
 	currentBdSeq := n.bdSeq
@@ -52,82 +54,159 @@ func (n *Node) NewClientOptions(broker, clientID, username, password string) *mq
 		opts.SetPassword(password)
 	}
 
-	// Binary will: NDEATH payload with current bdSeq, QoS=1, retained=false.
 	opts.SetBinaryWill(deathTopic, deathPayload, 1, false)
-
 	return opts
 }
 
-// PublishNBirth publishes the NBIRTH message (seq=0) and advances bdSeq.
-// Must be called once after a successful Connect.
-// caller-supplied metrics are appended after the mandatory bdSeq metric.
-func (n *Node) PublishNBirth(client mqtt.Client, metrics []*Metric) {
+// PublishNBirth publishes the NBIRTH message and resets sequence and registry.
+func (n *Node) PublishNBirth(client mqtt.Client, metrics []*Metric) error {
 	n.mu.Lock()
 	currentBdSeq := n.bdSeq
 	n.seq = 0
+	n.registry.Clear()
 	n.mu.Unlock()
 
 	ts := NowMs()
-
-	// Mandatory bdSeq metric in NBIRTH (spec §6.3.2).
 	bdSeqMetric := MetricUInt64("bdSeq", ts, currentBdSeq)
-
+	
 	all := make([]*Metric, 0, 1+len(metrics))
 	all = append(all, bdSeqMetric)
 	all = append(all, metrics...)
 
+	// Assign aliases in NBIRTH
+	for i, m := range all {
+		alias := uint64(i)
+		m.Alias = alias
+		n.registry.Register(m.Name, alias)
+	}
+
 	p := &Payload{Timestamp: ts, Seq: 0, Metrics: all}
 	topic := NodeTopic(n.GroupID, NBIRTH, n.NodeID)
-	n.publishBinary(client, topic, p.Marshal(), 0)
+	err := n.publishBinary(client, topic, p.Marshal(), 0)
+	if err != nil {
+		return err
+	}
 
-	// Advance bdSeq after NBIRTH so next session gets bdSeq+1.
 	n.mu.Lock()
 	n.bdSeq = (n.bdSeq + 1) % 256
 	n.mu.Unlock()
+	return nil
 }
 
-// PublishNData publishes an NDATA message with the next seq number.
-func (n *Node) PublishNData(client mqtt.Client, metrics []*Metric) {
+// PublishNData publishes an NDATA message using metric aliases.
+func (n *Node) PublishNData(client mqtt.Client, metrics []*Metric) error {
 	seq := n.nextSeq()
 	ts := NowMs()
+
+	for _, m := range metrics {
+		if alias, ok := n.registry.GetAlias(m.Name); ok {
+			m.Alias = alias
+			m.Name = "" // Omit name when using alias
+		}
+	}
+
 	p := &Payload{Timestamp: ts, Seq: seq, Metrics: metrics}
 	topic := NodeTopic(n.GroupID, NDATA, n.NodeID)
-	n.publishBinary(client, topic, p.Marshal(), 0)
+	return n.publishBinary(client, topic, p.Marshal(), 0)
 }
 
-// PublishNDeath publishes an explicit graceful NDEATH (QoS=1).
-// Call this on clean shutdown before Disconnect.
-func (n *Node) PublishNDeath(client mqtt.Client) {
+// PublishNDeath publishes an explicit graceful NDEATH.
+func (n *Node) PublishNDeath(client mqtt.Client) error {
 	n.mu.Lock()
 	currentBdSeq := n.bdSeq
 	n.mu.Unlock()
 
 	payload := n.buildNDEATHPayloadWith(currentBdSeq)
 	topic := NodeTopic(n.GroupID, NDEATH, n.NodeID)
-	n.publishBinary(client, topic, payload, 1)
+	return n.publishBinary(client, topic, payload, 1)
 }
 
-// SubscribeNCMD subscribes to the node command topic.
-// onRebirth is called whenever the host sends a Node Control/Rebirth command.
+// PublishDBirth publishes a DBIRTH message for a child device.
+func (n *Node) PublishDBirth(client mqtt.Client, deviceID string, metrics []*Metric) error {
+	seq := n.nextSeq()
+	ts := NowMs()
+
+	// In a real implementation, we might want a separate registry per device.
+	// For simplicity, we use the node's registry but prefix names or manage separately.
+	// Here we'll just assign aliases and not worry about collisions with node metrics
+	// if the names are unique across the node.
+	for i, m := range metrics {
+		alias := uint64(len(metrics) + i + 100) // Simple offset to avoid collision for this demo
+		m.Alias = alias
+		n.registry.Register(deviceID+"/"+m.Name, alias)
+	}
+
+	p := &Payload{Timestamp: ts, Seq: seq, Metrics: metrics}
+	topic := DeviceTopic(n.GroupID, DBIRTH, n.NodeID, deviceID)
+	return n.publishBinary(client, topic, p.Marshal(), 0)
+}
+
+// PublishDData publishes a DDATA message for a child device.
+func (n *Node) PublishDData(client mqtt.Client, deviceID string, metrics []*Metric) error {
+	seq := n.nextSeq()
+	ts := NowMs()
+
+	for _, m := range metrics {
+		if alias, ok := n.registry.GetAlias(deviceID + "/" + m.Name); ok {
+			m.Alias = alias
+			m.Name = ""
+		}
+	}
+
+	p := &Payload{Timestamp: ts, Seq: seq, Metrics: metrics}
+	topic := DeviceTopic(n.GroupID, DDATA, n.NodeID, deviceID)
+	return n.publishBinary(client, topic, p.Marshal(), 0)
+}
+
+// PublishDDeath publishes a DDEATH message for a child device.
+func (n *Node) PublishDDeath(client mqtt.Client, deviceID string) error {
+	seq := n.nextSeq()
+	ts := NowMs()
+	p := &Payload{Timestamp: ts, Seq: seq}
+	topic := DeviceTopic(n.GroupID, DDEATH, n.NodeID, deviceID)
+	return n.publishBinary(client, topic, p.Marshal(), 0)
+}
+
+// SubscribeNCMD subscribes to node commands and handles Rebirth requests.
 func (n *Node) SubscribeNCMD(client mqtt.Client, onRebirth func()) {
 	topic := NodeTopic(n.GroupID, NCMD, n.NodeID)
 	token := client.Subscribe(topic, 1, func(_ mqtt.Client, msg mqtt.Message) {
-		// Minimal NCMD handler: any command payload triggers rebirth check.
-		// A production implementation would decode the protobuf and inspect
-		// the "Node Control/Rebirth" boolean metric.
-		log.Printf("[NCMD] received on %s (%d bytes)", msg.Topic(), len(msg.Payload()))
+		p := &Payload{}
+		if err := p.Unmarshal(msg.Payload()); err != nil {
+			log.Printf("[NCMD] failed to unmarshal: %v", err)
+			return
+		}
+		
+		for _, m := range p.Metrics {
+			name := m.Name
+			if name == "" {
+				name, _ = n.registry.GetName(m.Alias)
+			}
+
+			if name == "Node Control/Rebirth" && m.BoolValue != nil && *m.BoolValue {
+				log.Printf("[NCMD] Rebirth requested")
+				if onRebirth != nil {
+					onRebirth()
+				}
+				return
+			}
+		}
+		
+		// If no specific metric found, trigger onRebirth if requested (legacy behavior)
 		if onRebirth != nil {
 			onRebirth()
 		}
 	})
 	token.Wait()
-	if token.Error() != nil {
-		log.Printf("subscribe NCMD %s: %v", topic, token.Error())
-	}
 }
 
-// nextSeq returns the current seq and advances it, wrapping 255→0.
-// seq=0 is reserved for NBIRTH; post-NBIRTH seq starts at 1.
+// Bdseq returns the current birth/death sequence counter.
+func (n *Node) Bdseq() uint64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.bdSeq
+}
+
 func (n *Node) nextSeq() uint64 {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -144,10 +223,15 @@ func (n *Node) buildNDEATHPayloadWith(bdSeq uint64) []byte {
 	return p.Marshal()
 }
 
-func (n *Node) publishBinary(client mqtt.Client, topic string, payload []byte, qos byte) {
+func (n *Node) publishBinary(client mqtt.Client, topic string, payload []byte, qos byte) error {
+	if client == nil {
+		return nil
+	}
 	token := client.Publish(topic, qos, false, payload)
 	token.Wait()
 	if token.Error() != nil {
 		log.Printf("publish %s: %v", topic, token.Error())
+		return token.Error()
 	}
+	return nil
 }
