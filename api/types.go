@@ -38,8 +38,32 @@ type SingleMessageRequest struct {
 }
 
 // PublisherStartRequest configures the active publisher.
+// Mode "valve" (default) uses the existing valve simulation.
+// Mode "uns" loads UNS signals from UNSContent (browser upload) or UNSFile (server path).
+// Mode "solar" loads a solar plant JSON (same content fields, detected automatically).
 type PublisherStartRequest struct {
-	Interval string `json:"interval"` // e.g. "500ms"
+	Mode       string `json:"mode"`                 // "valve" | "uns" | "solar"
+	Interval   string `json:"interval,omitempty"`   // valve mode: e.g. "500ms"
+	IntervalMs int    `json:"intervalMs,omitempty"` // uns/solar mode: milliseconds (default 1000)
+	UNSFile    string `json:"unsFile,omitempty"`    // server-side path fallback
+	UNSContent string `json:"unsContent,omitempty"` // file content sent from browser
+}
+
+// PublishSignalRequest publishes a single named metric via NDATA.
+type PublishSignalRequest struct {
+	MetricName string  `json:"metric_name"` // full UNS path e.g. "EPM/SSFV/EPM/Sede30/INV_1/AP"
+	Value      float64 `json:"value"`
+}
+
+// PublishSignalsRequest publishes a batch of metrics via a single NDATA.
+type PublishSignalsRequest struct {
+	Signals []PublishSignalRequest `json:"signals"`
+}
+
+// SignalListResponse is returned by GET /api/signals, listing loaded signals.
+type SignalListResponse struct {
+	Count   int         `json:"count"`
+	Signals []UNSSignal `json:"signals"`
 }
 
 // StatusResponse is the connection and mode state snapshot.
@@ -84,6 +108,8 @@ type MetricSnapshot struct {
 	Seq       int                `json:"seq"`
 	Cycle     int                `json:"cycle,omitempty"`
 	Step      int                `json:"step,omitempty"`
+	// UNSPaths is populated only in UNS mode: maps MetricName → structural UNS path.
+	UNSPaths map[string]string `json:"unsPaths,omitempty"`
 }
 
 // StressStats is a live stress test statistics update.

@@ -69,6 +69,15 @@ export interface MetricSnapshot {
   seq: number
   cycle?: number
   step?: number
+  unsPaths?: Record<string, string>
+}
+
+export interface PublisherStartRequest {
+  mode?: 'valve' | 'uns'
+  interval?: string
+  intervalMs?: number
+  unsFile?: string
+  unsContent?: string
 }
 
 export interface LogEntry {
@@ -112,7 +121,7 @@ export const api = {
   startStress:      (cfg: StressConfig) => post<void>('/api/stress/start', cfg),
   stopStress:       () => post<void>('/api/stress/stop'),
   runBenchmark:     (cfg: BenchmarkConfig) => post<{ status: string }>('/api/benchmark/run', cfg),
-  startPublisher:   (interval: string) => post<void>('/api/publisher/start', { interval }),
+  startPublisher:   (req: PublisherStartRequest) => post<void>('/api/publisher/start', req),
   stopPublisher:    () => post<void>('/api/publisher/stop'),
 }
 

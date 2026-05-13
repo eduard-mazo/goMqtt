@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand"
+	"os"
 	"runtime"
 	"sort"
 	"strings"
@@ -15,6 +17,18 @@ import (
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"goMqtt/sparkplug"
 )
+
+func readFile(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read %q: %w", path, err)
+	}
+	return string(b), nil
+}
+
+func jsonUnmarshal(data []byte, v any) error {
+	return json.Unmarshal(data, v)
+}
 
 // Controller manages MQTT connectivity and test mode execution.
 type Controller struct {
@@ -31,6 +45,15 @@ type Controller struct {
 	stressRunning atomic.Bool
 	pubCancel     context.CancelFunc
 	pubRunning    atomic.Bool
+
+	// unsLastMs persists the monotonic timestamp guard across UNS publisher restarts
+	// so a new simulator never re-uses timestamps already written to the TSDB.
+	unsLastMs atomic.Uint64
+
+	// loadedSignals holds the current signal list (UNS or solar mode).
+	// Protected by mu; nil when no publisher has been started yet.
+	loadedSignals []UNSSignal
+	solarSim      *SolarSimulator
 }
 
 // NewController constructs a Controller backed by the given WebSocket hub.
@@ -278,8 +301,9 @@ func (c *Controller) StopStress() {
 	}
 }
 
-// StartPublisher starts continuous NDATA publishing at the given interval.
-func (c *Controller) StartPublisher(interval time.Duration) error {
+// StartPublisher starts continuous NDATA publishing.
+// req.Mode == "uns" loads UNS signals; anything else uses the valve model.
+func (c *Controller) StartPublisher(req PublisherStartRequest) error {
 	if c.pubRunning.Load() {
 		return fmt.Errorf("publisher already running")
 	}
@@ -299,6 +323,25 @@ func (c *Controller) StartPublisher(interval time.Duration) error {
 	c.pubRunning.Store(true)
 	c.BroadcastStatus()
 
+	if req.Mode == "uns" || req.Mode == "solar" {
+		go func() {
+			defer func() {
+				c.pubRunning.Store(false)
+				c.BroadcastStatus()
+			}()
+			lastMs := c.runUNSPublisher(ctx, req, node, client)
+			c.unsLastMs.Store(lastMs)
+		}()
+		return nil
+	}
+
+	// Valve mode (unchanged behaviour).
+	interval := 500 * time.Millisecond
+	if req.Interval != "" {
+		if d, err := time.ParseDuration(req.Interval); err == nil {
+			interval = d
+		}
+	}
 	signals := defaultSignalNames()
 	go func() {
 		defer func() {
@@ -328,6 +371,321 @@ func (c *Controller) StartPublisher(interval time.Duration) error {
 		}
 	}()
 	return nil
+}
+
+// Signals returns the currently loaded signal list (nil if no publisher active).
+func (c *Controller) Signals() []UNSSignal {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.loadedSignals
+}
+
+// PublishSignal publishes a single metric value via NDATA.
+// If the node has no active BIRTH it returns an error.
+func (c *Controller) PublishSignal(req PublishSignalRequest) error {
+	c.mu.Lock()
+	client := c.client
+	node := c.node
+	sim := c.solarSim
+	sigs := c.loadedSignals
+	c.mu.Unlock()
+
+	if client == nil || !client.IsConnected() {
+		return fmt.Errorf("not connected")
+	}
+	if node == nil {
+		return fmt.Errorf("no active node — connect and start publisher first")
+	}
+
+	// Find matching signal definition.
+	var sig *UNSSignal
+	for i := range sigs {
+		if sigs[i].MetricName == req.MetricName {
+			sig = &sigs[i]
+			break
+		}
+	}
+	if sig == nil {
+		return fmt.Errorf("signal %q not in loaded catalog", req.MetricName)
+	}
+
+	if sim != nil {
+		sim.SetValue(req.MetricName, req.Value)
+	}
+
+	ts := sparkplug.NowMs()
+	m := buildUNSMetric(SimValue{Signal: *sig, Value: req.Value, Timestamp: ts}, false)
+	return node.PublishNDataSelected(client, []*sparkplug.Metric{m})
+}
+
+// PublishSignals publishes a batch of metrics via a single NDATA.
+func (c *Controller) PublishSignals(req PublishSignalsRequest) error {
+	c.mu.Lock()
+	client := c.client
+	node := c.node
+	sim := c.solarSim
+	sigs := c.loadedSignals
+	c.mu.Unlock()
+
+	if client == nil || !client.IsConnected() {
+		return fmt.Errorf("not connected")
+	}
+	if node == nil {
+		return fmt.Errorf("no active node — connect and start publisher first")
+	}
+
+	// Index loaded signals by name for fast lookup.
+	sigIdx := make(map[string]*UNSSignal, len(sigs))
+	for i := range sigs {
+		sigIdx[sigs[i].MetricName] = &sigs[i]
+	}
+
+	ts := sparkplug.NowMs()
+	var metrics []*sparkplug.Metric
+	for _, item := range req.Signals {
+		sig, ok := sigIdx[item.MetricName]
+		if !ok {
+			c.log("warn", fmt.Sprintf("publish signals: %q not in catalog, skipped", item.MetricName))
+			continue
+		}
+		if sim != nil {
+			sim.SetValue(item.MetricName, item.Value)
+		}
+		metrics = append(metrics, buildUNSMetric(SimValue{Signal: *sig, Value: item.Value, Timestamp: ts}, false))
+	}
+	if len(metrics) == 0 {
+		return fmt.Errorf("no matching signals to publish")
+	}
+	return node.PublishNDataSelected(client, metrics)
+}
+
+// runUNSPublisher implements the UNS/solar publisher loop. Returns the last
+// emitted ms timestamp so the caller can seed the next simulator instance.
+func (c *Controller) runUNSPublisher(
+	ctx context.Context,
+	req PublisherStartRequest,
+	node *sparkplug.Node,
+	client mqtt.Client,
+) uint64 {
+	intervalMs := req.IntervalMs
+	if intervalMs <= 0 {
+		intervalMs = 1000
+	}
+
+	// Load signals — auto-detect solar JSON vs. UNS text format.
+	var signals []UNSSignal
+	var err error
+	content := req.UNSContent
+	if content == "" {
+		unsFile := req.UNSFile
+		if unsFile == "" {
+			unsFile = "./uns_signals.json"
+		}
+		data, readErr := readFileContent(unsFile)
+		if readErr != nil {
+			c.log("error", fmt.Sprintf("load signals: %v", readErr))
+			return 0
+		}
+		content = data
+	}
+
+	if IsSolarJSON(content) {
+		signals, err = ParseSolarContent(content)
+		c.log("info", "detected solar plant JSON format")
+	} else {
+		signals, err = ParseUNSContent(content)
+	}
+	if err != nil {
+		c.log("error", fmt.Sprintf("signal loader: %v", err))
+		return 0
+	}
+	c.log("info", fmt.Sprintf("loaded %d signals", len(signals)))
+
+	// Choose simulator.
+	var genericSim *UNSSimulator
+	var solarSim *SolarSimulator
+	if isSolarSignals(signals) {
+		solarSim = NewSolarSimulator(signals, c.unsLastMs.Load())
+	} else {
+		genericSim = NewUNSSimulator(signals, c.unsLastMs.Load())
+	}
+
+	// Store for PublishSignal / PublishSignals access.
+	c.mu.Lock()
+	c.loadedSignals = signals
+	c.solarSim = solarSim
+	c.mu.Unlock()
+
+	// NBIRTH — Name + Properties.
+	ts := sparkplug.NowMs()
+	birthMetrics := make([]*sparkplug.Metric, len(signals))
+	for i, sig := range signals {
+		birthMetrics[i] = buildUNSMetric(SimValue{Signal: sig, Value: 0, Timestamp: ts}, true)
+	}
+	if err := node.PublishNBirth(client, birthMetrics); err != nil {
+		c.log("error", fmt.Sprintf("NBIRTH: %v", err))
+		return lastMs(genericSim, solarSim)
+	}
+	group, edge := groupEdge(signals)
+	c.log("info", fmt.Sprintf("NBIRTH published — %d signals on %s/%s", len(signals), group, edge))
+
+	ticker := time.NewTicker(time.Duration(intervalMs) * time.Millisecond)
+	defer ticker.Stop()
+
+	var seq int
+	for {
+		select {
+		case <-ctx.Done():
+			c.mu.Lock()
+			c.loadedSignals = nil
+			c.solarSim = nil
+			c.mu.Unlock()
+			c.log("info", "publisher stopped")
+			return lastMs(genericSim, solarSim)
+		case <-ticker.C:
+			var samples []SimValue
+			if solarSim != nil {
+				samples = solarSim.Next()
+			} else {
+				samples = genericSim.Next()
+			}
+
+			dataMetrics := make([]*sparkplug.Metric, len(samples))
+			for i, sv := range samples {
+				dataMetrics[i] = buildUNSMetric(sv, false)
+			}
+			if err := node.PublishNData(client, dataMetrics); err != nil {
+				c.log("error", fmt.Sprintf("NDATA: %v", err))
+			}
+			seq++
+
+			metrics := make(map[string]float64, len(samples))
+			unsPaths := make(map[string]string, len(samples))
+			for _, sv := range samples {
+				metrics[sv.Signal.MetricName] = sv.Value
+				unsPaths[sv.Signal.MetricName] = sv.Signal.UNSPath
+			}
+			c.hub.Broadcast(WSEvent{Type: EventMetricUpdate, Payload: MetricSnapshot{
+				Timestamp: int64(sparkplug.NowMs()),
+				Seq:       seq,
+				Metrics:   metrics,
+				UNSPaths:  unsPaths,
+			}})
+		}
+	}
+}
+
+func lastMs(g *UNSSimulator, s *SolarSimulator) uint64 {
+	if s != nil {
+		return s.LastMs()
+	}
+	if g != nil {
+		return g.LastMs()
+	}
+	return 0
+}
+
+func groupEdge(signals []UNSSignal) (string, string) {
+	if len(signals) == 0 {
+		return "", ""
+	}
+	return signals[0].GroupID, signals[0].EdgeNodeID
+}
+
+// isSolarSignals reports whether signals were loaded from a solar plant JSON
+// (they will have non-empty DeviceID and Properties).
+func isSolarSignals(signals []UNSSignal) bool {
+	return len(signals) > 0 && signals[0].DeviceID != ""
+}
+
+func readFileContent(path string) (string, error) {
+	// Try as UNS JSON config first (broker_base + signals_file pointer).
+	type unsJSON struct {
+		SignalsFile string `json:"signals_file"`
+		GroupID     string `json:"group_id"`
+		// Solar plant fields — if present, this IS the plant file.
+		Devices []struct{} `json:"devices"`
+	}
+	data, err := readFile(path)
+	if err != nil {
+		return "", err
+	}
+	var probe unsJSON
+	if jsonErr := jsonUnmarshal([]byte(data), &probe); jsonErr == nil {
+		if probe.SignalsFile != "" && len(probe.Devices) == 0 {
+			// Legacy: redirect to the signals_file path.
+			return readFile(probe.SignalsFile)
+		}
+	}
+	return data, nil
+}
+
+
+// buildUNSMetric constructs a Sparkplug B Metric from a UNS SimValue.
+//
+// includeNameAndProps = true  → NBIRTH: Name + Properties set (alias assigned by PublishNBirth).
+// includeNameAndProps = false → NDATA:  Name set for registry lookup; Properties omitted.
+//                               PublishNData will replace Name with Alias on the wire.
+func buildUNSMetric(sv SimValue, includeNameAndProps bool) *sparkplug.Metric {
+	m := &sparkplug.Metric{
+		Name:      sv.Signal.MetricName,
+		Timestamp: sv.Timestamp,
+		DataType:  sv.Signal.DataType,
+	}
+
+	switch sv.Signal.DataType {
+	case sparkplug.DataTypeDouble:
+		v := sv.Value
+		m.DoubleValue = &v
+	case sparkplug.DataTypeBoolean:
+		b := sv.Value != 0
+		m.BoolValue = &b
+	case sparkplug.DataTypeUInt32:
+		u := uint32(sv.Value)
+		m.IntValue = &u
+	}
+
+	if !includeNameAndProps {
+		return m
+	}
+
+	// NBIRTH: build properties from signal metadata.
+	// Solar signals carry a full Properties map; UNS-text signals have minimal metadata.
+	props := &sparkplug.PropertySet{}
+
+	addProp := func(key, val string) {
+		if val == "" {
+			return
+		}
+		v := val
+		props.Keys = append(props.Keys, key)
+		props.Values = append(props.Values, &sparkplug.PropertyValue{
+			Type:        sparkplug.DataTypeString,
+			StringValue: &v,
+		})
+	}
+
+	if len(sv.Signal.Properties) > 0 {
+		// Solar mode: use the pre-built properties map (signal_path, device, unit, ioa, …).
+		for _, key := range []string{
+			"signal_path", "element", "device", "device_type",
+			"iec104_type", "unit", "tipo_variable", "tipo_valor",
+			"qualifier", "quality", "ioa", "source",
+		} {
+			addProp(key, sv.Signal.Properties[key])
+		}
+	} else {
+		// UNS-text mode: minimal properties.
+		addProp("signal_path", sv.Signal.UNSPath)
+		addProp("iec104_type", sv.Signal.IEC104Type)
+		addProp("unit", sv.Signal.Unit)
+		addProp("source", "SPARKPLUG_B")
+	}
+
+	if len(props.Keys) > 0 {
+		m.Properties = props
+	}
+	return m
 }
 
 // StopPublisher cancels the active publisher.

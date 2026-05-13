@@ -2,10 +2,10 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
-	"time"
 )
 
 // Server is the HTTP API + WebSocket server.
@@ -51,6 +51,9 @@ func (s *Server) routes(staticFS fs.FS) {
 	s.mux.HandleFunc("/api/benchmark/run", s.handleBenchmarkRun)
 	s.mux.HandleFunc("/api/publisher/start", s.handlePublisherStart)
 	s.mux.HandleFunc("/api/publisher/stop", s.handlePublisherStop)
+	s.mux.HandleFunc("/api/signals", s.handleSignalList)
+	s.mux.HandleFunc("/api/publish/signal", s.handlePublishSignal)
+	s.mux.HandleFunc("/api/publish/signals", s.handlePublishSignals)
 
 	if staticFS != nil {
 		s.mux.Handle("/", http.FileServer(http.FS(staticFS)))
@@ -174,18 +177,12 @@ func (s *Server) handlePublisherStart(w http.ResponseWriter, r *http.Request) {
 		writeFail(w, http.StatusMethodNotAllowed, "POST required")
 		return
 	}
-	var body PublisherStartRequest
-	if err := decode(r.Body, &body); err != nil {
+	var req PublisherStartRequest
+	if err := decode(r.Body, &req); err != nil {
 		writeFail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	interval := 500 * time.Millisecond
-	if body.Interval != "" {
-		if d, err := time.ParseDuration(body.Interval); err == nil {
-			interval = d
-		}
-	}
-	if err := s.ctrl.StartPublisher(interval); err != nil {
+	if err := s.ctrl.StartPublisher(req); err != nil {
 		writeFail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -194,6 +191,47 @@ func (s *Server) handlePublisherStart(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePublisherStop(w http.ResponseWriter, _ *http.Request) {
 	s.ctrl.StopPublisher()
+	writeOK(w, nil)
+}
+
+func (s *Server) handleSignalList(w http.ResponseWriter, _ *http.Request) {
+	sigs := s.ctrl.Signals()
+	writeOK(w, SignalListResponse{Count: len(sigs), Signals: sigs})
+}
+
+func (s *Server) handlePublishSignal(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeFail(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	var req PublishSignalRequest
+	if err := decode(r.Body, &req); err != nil {
+		writeFail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.ctrl.PublishSignal(req); err != nil {
+		writeFail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.ctrl.log("info", fmt.Sprintf("published signal %q = %.4f", req.MetricName, req.Value))
+	writeOK(w, nil)
+}
+
+func (s *Server) handlePublishSignals(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeFail(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	var req PublishSignalsRequest
+	if err := decode(r.Body, &req); err != nil {
+		writeFail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.ctrl.PublishSignals(req); err != nil {
+		writeFail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.ctrl.log("info", fmt.Sprintf("published %d signals (batch)", len(req.Signals)))
 	writeOK(w, nil)
 }
 

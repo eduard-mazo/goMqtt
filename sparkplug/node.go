@@ -110,6 +110,29 @@ func (n *Node) PublishNData(client mqtt.Client, metrics []*Metric) error {
 	return n.publishBinary(client, topic, p.Marshal(), 0)
 }
 
+// PublishNDataSelected publishes NDATA for a subset of metrics identified by name.
+// Metrics not present in the registry are silently skipped.
+func (n *Node) PublishNDataSelected(client mqtt.Client, metrics []*Metric) error {
+	seq := n.nextSeq()
+	ts := NowMs()
+
+	var selected []*Metric
+	for _, m := range metrics {
+		if alias, ok := n.registry.GetAlias(m.Name); ok {
+			m.Alias = alias
+			m.Name = ""
+			selected = append(selected, m)
+		}
+	}
+	if len(selected) == 0 {
+		return nil
+	}
+
+	p := &Payload{Timestamp: ts, Seq: seq, Metrics: selected}
+	topic := NodeTopic(n.GroupID, NDATA, n.NodeID)
+	return n.publishBinary(client, topic, p.Marshal(), 0)
+}
+
 // PublishNDeath publishes an explicit graceful NDEATH.
 func (n *Node) PublishNDeath(client mqtt.Client) error {
 	n.mu.Lock()

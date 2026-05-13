@@ -18,6 +18,7 @@ import {
   type StressStats,
   type BenchmarkResult,
   type WSEvent,
+  type PublisherStartRequest,
 } from '@/api/client'
 
 const MAX_LOGS = 200
@@ -160,11 +161,11 @@ export const useMqttStore = defineStore('mqtt', () => {
     }
   }
 
-  async function startPublisher(interval: string) {
+  async function startPublisher(req: PublisherStartRequest) {
     lastError.value = null
     metricsHistory.value = []
     try {
-      await api.startPublisher(interval)
+      await api.startPublisher(req)
     } catch (e) {
       lastError.value = String(e)
     }

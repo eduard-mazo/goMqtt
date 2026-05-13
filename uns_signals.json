@@ -1,0 +1,96 @@
+{
+  "group_id": "EPM_SSFV",
+  "edge_node_id": "Sede30",
+  "broker_base": "EPM/SSFV/EPM/Sede30",
+  "description": "Planta Fotovoltaica EPM — Sede 30",
+  "devices": [
+    {
+      "device_id": "INV_1",
+      "type": "Inversor",
+      "num_strings": 3,
+      "signals": [
+        { "code": "IA",    "description": "Corr. Fase A",            "tipo_variable": "Corriente AC",  "caracterizacion": "Fase A",     "unidad": "A",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12001 },
+        { "code": "IB",    "description": "Corr. Fase B",            "tipo_variable": "Corriente AC",  "caracterizacion": "Fase B",     "unidad": "A",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12002 },
+        { "code": "IC",    "description": "Corr. Fase C",            "tipo_variable": "Corriente AC",  "caracterizacion": "Fase C",     "unidad": "A",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12003 },
+        { "code": "UAB",   "description": "Volt. Linea AB",          "tipo_variable": "Voltage AC",    "caracterizacion": "Fase A",     "unidad": "V",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12004 },
+        { "code": "UBC",   "description": "Volt. Linea BC",          "tipo_variable": "Voltage AC",    "caracterizacion": "Fase B",     "unidad": "V",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12005 },
+        { "code": "UCA",   "description": "Volt. Linea CA",          "tipo_variable": "Voltage AC",    "caracterizacion": "Fase C",     "unidad": "V",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12006 },
+        { "code": "UA",    "description": "Volt. Fase A",            "tipo_variable": "Voltage AC",    "caracterizacion": "Fase A",     "unidad": "V",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12007 },
+        { "code": "UB",    "description": "Volt. Fase B",            "tipo_variable": "Voltage AC",    "caracterizacion": "Fase B",     "unidad": "V",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12008 },
+        { "code": "UC",    "description": "Volt. Fase C",            "tipo_variable": "Voltage AC",    "caracterizacion": "Fase C",     "unidad": "V",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12009 },
+        { "code": "EF",    "description": "Eficiencia",              "tipo_variable": "Proceso",       "caracterizacion": "Proceso",    "unidad": "%",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12010 },
+        { "code": "FR",    "description": "Frecuencia red",          "tipo_variable": "Proceso",       "caracterizacion": "Proceso",    "unidad": "Hz",           "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12011 },
+        { "code": "AP",    "description": "Potencia activa",         "tipo_variable": "Potencia",      "caracterizacion": "Potencia",   "unidad": "kW",           "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12012 },
+        { "code": "RP",    "description": "Potencia reactiva",       "tipo_variable": "Potencia",      "caracterizacion": "Potencia",   "unidad": "kVar",         "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12013 },
+        { "code": "SP",    "description": "Potencia aparente",       "tipo_variable": "Potencia",      "caracterizacion": "Potencia",   "unidad": "kVA",          "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12014 },
+        { "code": "FP",    "description": "Factor de potencia",      "tipo_variable": "Proceso",       "caracterizacion": "Proceso",    "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12015 },
+        { "code": "ET",    "description": "Acumulada generación",    "tipo_variable": "Energía",       "caracterizacion": "Energía",    "unidad": "kWh",          "tipo_valor": "Acumulado",   "qualifier": "MvMoment", "ioa": 12016 },
+        { "code": "IP",    "description": "Potencia de entrada",     "tipo_variable": "Potencia",      "caracterizacion": "Potencia",   "unidad": "kW",           "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12017 },
+        { "code": "T",     "description": "Temperatura Inv",         "tipo_variable": "Temperatura",   "caracterizacion": "Temperatura","unidad": "°C",           "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12018 },
+        { "code": "IR",    "description": "Resistencia aislamiento", "tipo_variable": "Proceso",       "caracterizacion": "Proceso",    "unidad": "MΩ",           "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12019 },
+        { "code": "OS",    "description": "Estado de operación",     "tipo_variable": "Estado",        "caracterizacion": "Estado",     "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "Status",   "ioa": 12020 },
+        { "code": "OSV",   "description": "OS fabricante",           "tipo_variable": "Estado",        "caracterizacion": "Estado",     "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "Status",   "ioa": 12021 },
+        { "code": "EF_x",  "description": "Alarmas",                 "tipo_variable": "Estado",        "caracterizacion": "Estado",     "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "Status",   "ioa": 12030, "indexed": true },
+        { "code": "EV_x",  "description": "Alarmas del fabricante",  "tipo_variable": "Estado",        "caracterizacion": "Estado",     "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "Status",   "ioa": 12040, "indexed": true },
+        { "code": "IDC_x", "description": "Corriente DC string",     "tipo_variable": "Corriente DC",  "caracterizacion": "String x",   "unidad": "A",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12050, "indexed": true },
+        { "code": "VDC_x", "description": "Voltaje DC",              "tipo_variable": "Voltage DC",    "caracterizacion": "String x",   "unidad": "V",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 12060, "indexed": true },
+        { "code": "AL_x",  "description": "Alarma dispositivo",      "tipo_variable": "Alarma",        "caracterizacion": "Alarma",     "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "Status",   "ioa": 12070, "indexed": true },
+        { "code": "AL_COM","description": "Alarma comunicación",     "tipo_variable": "Alarma",        "caracterizacion": "Alarma",     "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "Status",   "ioa": 12099 }
+      ]
+    },
+    {
+      "device_id": "MED_1",
+      "type": "Medidor",
+      "signals": [
+        { "code": "UA",    "description": "Volt. Fase A",       "tipo_variable": "Voltage AC",   "caracterizacion": "Fase A",    "unidad": "V",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13001 },
+        { "code": "UB",    "description": "Volt. Fase B",       "tipo_variable": "Voltage AC",   "caracterizacion": "Fase B",    "unidad": "V",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13002 },
+        { "code": "UC",    "description": "Volt. Fase C",       "tipo_variable": "Voltage AC",   "caracterizacion": "Fase C",    "unidad": "V",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13003 },
+        { "code": "IA",    "description": "Corr. Fase A",       "tipo_variable": "Corriente AC", "caracterizacion": "Fase A",    "unidad": "A",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13004 },
+        { "code": "IB",    "description": "Corr. Fase B",       "tipo_variable": "Corriente AC", "caracterizacion": "Fase B",    "unidad": "A",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13005 },
+        { "code": "IC",    "description": "Corr. Fase C",       "tipo_variable": "Corriente AC", "caracterizacion": "Fase C",    "unidad": "A",            "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13006 },
+        { "code": "AP",    "description": "Potencia activa",    "tipo_variable": "Potencia",     "caracterizacion": "Potencia",  "unidad": "kW",           "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13007 },
+        { "code": "AP_A",  "description": "AP Fase A",          "tipo_variable": "Potencia",     "caracterizacion": "Fase A",    "unidad": "kW",           "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13008 },
+        { "code": "AP_B",  "description": "AP Fase B",          "tipo_variable": "Potencia",     "caracterizacion": "Fase B",    "unidad": "kW",           "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13009 },
+        { "code": "AP_C",  "description": "AP Fase C",          "tipo_variable": "Potencia",     "caracterizacion": "Fase C",    "unidad": "kW",           "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13010 },
+        { "code": "RP",    "description": "Potencia reactiva",  "tipo_variable": "Potencia",     "caracterizacion": "Potencia",  "unidad": "kVar",         "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13011 },
+        { "code": "RP_A",  "description": "RP Fase A",          "tipo_variable": "Potencia",     "caracterizacion": "Fase A",    "unidad": "kVar",         "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13012 },
+        { "code": "RP_B",  "description": "RP Fase B",          "tipo_variable": "Potencia",     "caracterizacion": "Fase B",    "unidad": "kVar",         "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13013 },
+        { "code": "RP_C",  "description": "RP Fase C",          "tipo_variable": "Potencia",     "caracterizacion": "Fase C",    "unidad": "kVar",         "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13014 },
+        { "code": "FP",    "description": "Factor de potencia", "tipo_variable": "Proceso",      "caracterizacion": "Proceso",   "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13015 },
+        { "code": "SP",    "description": "Potencia aparente",  "tipo_variable": "Potencia",     "caracterizacion": "Potencia",  "unidad": "kVA",          "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 13016 },
+        { "code": "API",   "description": "Activa importada",   "tipo_variable": "Energía",      "caracterizacion": "Energía",   "unidad": "kWh",          "tipo_valor": "Acumulado",   "qualifier": "MvMoment", "ioa": 13020 },
+        { "code": "AN",    "description": "Activa exportada",   "tipo_variable": "Energía",      "caracterizacion": "Energía",   "unidad": "kWh",          "tipo_valor": "Acumulado",   "qualifier": "MvMoment", "ioa": 13021 },
+        { "code": "QPZ",   "description": "Reactiva importada", "tipo_variable": "Energía",      "caracterizacion": "Energía",   "unidad": "kVarh",        "tipo_valor": "Acumulado",   "qualifier": "MvMoment", "ioa": 13022 },
+        { "code": "QN",    "description": "Reactiva exportada", "tipo_variable": "Energía",      "caracterizacion": "Energía",   "unidad": "kVarh",        "tipo_valor": "Acumulado",   "qualifier": "MvMoment", "ioa": 13023 },
+        { "code": "EF",    "description": "Alarmas",            "tipo_variable": "Estado",       "caracterizacion": "Estado",    "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "Status",   "ioa": 13030 },
+        { "code": "AL_COM","description": "Alarma comunicación","tipo_variable": "Alarma",       "caracterizacion": "Alarma",    "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "Status",   "ioa": 13099 }
+      ]
+    },
+    {
+      "device_id": "EST_1",
+      "type": "EstacionMet",
+      "signals": [
+        { "code": "RD",    "description": "Irradiancia principal", "tipo_variable": "Irradiancia", "caracterizacion": "Irradiancia", "unidad": "W/m2", "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 14001 },
+        { "code": "TA",    "description": "Temperatura ambiente",  "tipo_variable": "Temperatura", "caracterizacion": "Temperatura", "unidad": "°C",   "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 14002 },
+        { "code": "TP",    "description": "Temperatura panel",     "tipo_variable": "Temperatura", "caracterizacion": "Temperatura", "unidad": "°C",   "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 14003 },
+        { "code": "AL_COM","description": "Alarma comunicación",   "tipo_variable": "Alarma",      "caracterizacion": "Alarma",      "unidad": "Adimensional", "tipo_valor": "Instantaneo", "qualifier": "Status",   "ioa": 14099 }
+      ]
+    },
+    {
+      "device_id": "FRONTERA_20949722",
+      "type": "Frontera",
+      "signals": [
+        { "code": "API",   "description": "Activa Importada",   "tipo_variable": "Energía",      "caracterizacion": "Energía",   "unidad": "kWh",  "tipo_valor": "Acumulado",   "qualifier": "MvMoment", "ioa": 15001 },
+        { "code": "AN",    "description": "Activa exportada",   "tipo_variable": "Energía",      "caracterizacion": "Energía",   "unidad": "kWh",  "tipo_valor": "Acumulado",   "qualifier": "MvMoment", "ioa": 15002 },
+        { "code": "QN",    "description": "Reactiva exportada", "tipo_variable": "Energía",      "caracterizacion": "Energía",   "unidad": "kVarh","tipo_valor": "Acumulado",   "qualifier": "MvMoment", "ioa": 15003 },
+        { "code": "QPZ",   "description": "Reactiva importada", "tipo_variable": "Energía",      "caracterizacion": "Energía",   "unidad": "kVarh","tipo_valor": "Acumulado",   "qualifier": "MvMoment", "ioa": 15004 },
+        { "code": "IA",    "description": "Corr. Fase A",       "tipo_variable": "Corriente AC", "caracterizacion": "Fase A",    "unidad": "A",    "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 15005 },
+        { "code": "IB",    "description": "Corr. Fase B",       "tipo_variable": "Corriente AC", "caracterizacion": "Fase B",    "unidad": "A",    "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 15006 },
+        { "code": "IC",    "description": "Corr. Fase C",       "tipo_variable": "Corriente AC", "caracterizacion": "Fase C",    "unidad": "A",    "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 15007 },
+        { "code": "UA",    "description": "Volt. Fase A",       "tipo_variable": "Voltage AC",   "caracterizacion": "Fase A",    "unidad": "V",    "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 15008 },
+        { "code": "UB",    "description": "Volt. Fase B",       "tipo_variable": "Voltage AC",   "caracterizacion": "Fase B",    "unidad": "V",    "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 15009 },
+        { "code": "UC",    "description": "Volt. Fase C",       "tipo_variable": "Voltage AC",   "caracterizacion": "Fase C",    "unidad": "V",    "tipo_valor": "Instantaneo", "qualifier": "MvMoment", "ioa": 15010 }
+      ]
+    }
+  ]
+}

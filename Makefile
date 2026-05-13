@@ -19,8 +19,13 @@ NOISE    ?= 0.02
 # Web UI
 PORT     ?= 8080
 
+# Container image
+IMAGE    ?= localhost/gomqtt:ppc64le
+TARBALL  ?= goMqtt-ppc64le.tar
+
 .PHONY: build run sim sim-fast linux windows clean proto \
-        ui-install ui-build ui-dev web web-dev dev
+        ui-install ui-build ui-dev web web-dev dev \
+        image image-save
 
 # ── Core Go builds ───────────────────────────────────────────────────────────
 
@@ -104,6 +109,23 @@ web-dev: build
 # Terminal 2: make ui-dev    → starts Vite dev server with proxy
 dev: web-dev
 
+# ── Container (ppc64le, air-gapped) ─────────────────────────────────────────
+
+# Build the ppc64le container image (requires Docker + buildx on the build host).
+# Steps: build Vue frontend → cross-compile Go binary → docker build → tag.
+# FROM scratch + pre-built binary: no emulation needed, --platform sets metadata only.
+image: ui-build
+	CGO_ENABLED=0 GOOS=linux GOARCH=ppc64le \
+		go build -tags embed -trimpath -ldflags="-s -w" -o $(BINARY) .
+	docker build --platform linux/ppc64le -t $(IMAGE) .
+
+# Save the image to a tar for transfer to the air-gapped RHEL target host.
+#   (copy via USB or other offline media, then on the target host:)
+#   podman load -i goMqtt-ppc64le.tar
+image-save: image
+	docker save $(IMAGE) -o $(TARBALL)
+	@echo "Saved $(IMAGE) → $(TARBALL)"
+
 # ── Proto + clean ────────────────────────────────────────────────────────────
 
 # Regenerate sparkplug/sparkplug_b.proto → Go bindings (optional, requires protoc).
@@ -115,5 +137,5 @@ proto:
 		sparkplug/sparkplug_b.proto
 
 clean:
-	rm -f $(BINARY) $(BINARY).exe $(BINARY).zip
+	rm -f $(BINARY) $(BINARY).exe $(BINARY).zip $(TARBALL)
 	rm -rf web/dist

@@ -1,31 +1,35 @@
 <template>
   <div class="flex flex-col gap-4">
+
+    <!-- Header -->
     <div class="flex items-start justify-between">
       <div>
-        <h2 class="font-display font-bold text-lg uppercase tracking-widest text-text-primary mb-1">
-          Stress Test
-        </h2>
-        <p class="text-text-secondary text-sm">
-          Hammer the broker with NDATA messages and measure throughput.
-        </p>
+        <h2 class="font-display font-semibold text-base text-text-primary mb-1">Stress Test</h2>
+        <p class="text-text-secondary text-sm">Hammer the broker with NDATA messages and measure throughput.</p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 shrink-0 ml-4">
         <div :class="['led', store.isStressRunning ? 'led--amber' : 'led--dim']" />
-        <span class="font-display text-xs uppercase tracking-wider"
+        <span class="text-xs font-medium"
               :class="store.isStressRunning ? 'text-amber-bright' : 'text-text-dim'">
-          {{ store.isStressRunning ? 'ACTIVE' : 'IDLE' }}
+          {{ store.isStressRunning ? 'Active' : 'Idle' }}
         </span>
       </div>
     </div>
 
+    <!-- Not connected -->
     <div v-if="!store.isConnected"
-         class="p-3 border border-amber-dim text-amber-bright font-mono text-xs">
-      ⚠ Connect to a broker first.
+         class="flex items-center gap-2 p-3 rounded-lg border border-amber-base/30 bg-amber-base/5 text-amber-bright text-sm">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+        <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+      </svg>
+      Connect to a broker first.
     </div>
 
-    <div class="flex gap-4">
+    <div class="flex flex-col md:flex-row gap-4">
+
       <!-- Config -->
-      <div class="forge-panel w-64 shrink-0">
+      <div class="forge-panel w-full md:w-60 shrink-0">
         <div class="forge-header">Configuration</div>
         <div class="p-3 flex flex-col gap-3">
           <div>
@@ -33,7 +37,7 @@
             <input v-model.number="cfg.rate" type="number" min="0" max="100000"
                    class="forge-input" placeholder="0 = unlimited"
                    :disabled="store.isStressRunning" />
-            <p class="text-text-dim text-xs mt-1">0 = as fast as possible</p>
+            <p class="text-text-dim text-xs mt-1.5">0 = as fast as possible</p>
           </div>
 
           <div>
@@ -42,41 +46,46 @@
                    placeholder="30s" :disabled="store.isStressRunning" />
           </div>
 
-          <div class="flex gap-2 mt-2">
+          <div class="flex gap-2 pt-1">
             <button v-if="!store.isStressRunning"
                     class="btn-amber flex-1"
                     :disabled="!store.isConnected"
                     @click="start">
-              START
+              Start
             </button>
             <button v-else
                     class="btn-danger flex-1"
                     @click="stop">
-              STOP
+              Stop
             </button>
           </div>
         </div>
       </div>
 
-      <!-- Live stats -->
-      <div class="flex-1 flex flex-col gap-3">
-        <!-- Big numbers grid -->
-        <div class="grid grid-cols-2 gap-2">
-          <div class="stat-item col-span-2">
-            <div class="stat-item__label">Current Rate</div>
-            <div class="stat-item__value text-amber-bright" style="font-size:2.5rem">
-              {{ formatRate(store.stressStats?.rate ?? 0) }}
-            </div>
+      <!-- Stats -->
+      <div class="flex-1 flex flex-col gap-3 min-w-0">
+
+        <!-- Current rate — hero metric -->
+        <div class="stat-item">
+          <div class="stat-item__label">Current Rate</div>
+          <div class="font-mono text-amber-bright leading-none" style="font-size: 2.25rem">
+            {{ formatRate(store.stressStats?.rate ?? 0) }}
           </div>
+          <div class="stat-item__unit">msg/s</div>
+        </div>
+
+        <!-- Secondary stats grid -->
+        <div class="grid grid-cols-2 gap-2">
           <div class="stat-item">
-            <div class="stat-item__label">Total Published</div>
-            <div class="stat-item__value flex items-baseline justify-between">
-              <span>{{ (store.stressStats?.published ?? 0).toLocaleString() }}</span>
-              <span :class="['text-sm transition-colors', (store.stressStats?.failureCount ?? 0) > 0 ? 'text-red-bright' : 'text-text-dim']">
-                {{ store.stressStats?.failureCount ?? 0 }} failures
+            <div class="stat-item__label">Published</div>
+            <div class="stat-item__value">{{ (store.stressStats?.published ?? 0).toLocaleString() }}</div>
+            <div class="stat-item__unit flex items-center gap-2">
+              messages
+              <span v-if="(store.stressStats?.failureCount ?? 0) > 0"
+                    class="text-red-bright">
+                · {{ store.stressStats?.failureCount }} failed
               </span>
             </div>
-            <div class="stat-item__unit">messages</div>
           </div>
           <div class="stat-item">
             <div class="stat-item__label">Elapsed</div>
@@ -91,43 +100,38 @@
           <div class="stat-item">
             <div class="stat-item__label">Avg Rate</div>
             <div class="stat-item__value">
-              {{
-                store.stressStats && store.stressStats.elapsedSec > 0
+              {{ store.stressStats && store.stressStats.elapsedSec > 0
                   ? formatRate(store.stressStats.published / store.stressStats.elapsedSec)
-                  : '—'
-              }}
+                  : '—' }}
             </div>
             <div class="stat-item__unit">overall</div>
           </div>
         </div>
 
-        <!-- Progress bar (when running) -->
+        <!-- Progress bar -->
         <div v-if="store.isStressRunning" class="forge-panel p-3">
           <div class="flex justify-between text-xs font-mono text-text-secondary mb-2">
             <span>Progress</span>
             <span>{{ progressPct.toFixed(0) }}%</span>
           </div>
-          <div class="h-2 bg-surface border border-border-dim overflow-hidden">
-            <div class="h-full bg-amber-base transition-all duration-500"
+          <div class="h-1.5 bg-surface rounded-full overflow-hidden">
+            <div class="h-full bg-amber-base rounded-full transition-all duration-500"
                  :style="{ width: progressPct + '%' }" />
           </div>
         </div>
 
-        <!-- Status indicator -->
-        <div class="forge-panel p-3 flex items-center gap-3">
-          <div v-if="store.stressStats?.running"
-               class="w-2 h-2 rounded-full bg-amber-bright animate-pulse" />
-          <div v-else-if="store.stressStats"
-               class="w-2 h-2 rounded-full bg-green-bright" />
-          <div v-else class="w-2 h-2 rounded-full bg-border-mid" />
+        <!-- Status line -->
+        <div class="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-border-mid">
+          <div v-if="store.stressStats?.running"   class="w-2 h-2 rounded-full bg-amber-bright animate-pulse" />
+          <div v-else-if="store.stressStats"        class="w-2 h-2 rounded-full bg-green-bright" />
+          <div v-else                               class="w-2 h-2 rounded-full bg-border-mid" />
           <span class="font-mono text-xs text-text-secondary">
-            {{
-              store.stressStats?.running  ? 'Test in progress…'
-              : store.stressStats         ? 'Test complete'
-                                          : 'Awaiting start'
-            }}
+            {{ store.stressStats?.running  ? 'Test in progress…'
+               : store.stressStats         ? 'Test complete'
+                                           : 'Awaiting start' }}
           </span>
         </div>
+
       </div>
     </div>
   </div>
@@ -135,23 +139,20 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useMqttStore } from '@/stores/mqtt'
+import { useMqttStore }  from '@/stores/mqtt'
 import { formatBytes, formatRate } from '@/lib/utils'
 
 const store = useMqttStore()
-
-const cfg = ref({ rate: 1000, duration: '30s' })
+const cfg   = ref({ rate: 1000, duration: '30s' })
 
 const progressPct = computed(() => {
   const s = store.stressStats
   if (!s) return 0
-  const durationMatch = cfg.value.duration.match(/^(\d+)/)
-  const totalSec = durationMatch ? parseInt(durationMatch[1]) : 30
+  const m = cfg.value.duration.match(/^(\d+)/)
+  const totalSec = m ? parseInt(m[1]) : 30
   return Math.min(100, (s.elapsedSec / totalSec) * 100)
 })
 
-async function start() {
-  await store.startStress({ rate: cfg.value.rate, duration: cfg.value.duration })
-}
-async function stop() { await store.stopStress() }
+async function start() { await store.startStress({ rate: cfg.value.rate, duration: cfg.value.duration }) }
+async function stop()  { await store.stopStress() }
 </script>
